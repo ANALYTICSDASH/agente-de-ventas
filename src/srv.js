@@ -76,7 +76,7 @@ function bindLogin(){const p=document.getElementById('lgP');if(p)p.onkeydown=e=>
 async function loadServerData(cid){
   cid=cid||'';
   document.getElementById('main').innerHTML='<div class="card empty">Cargando '+(cid?'el cierre de '+esc(mLabel(cid)):'datos')+'...</div>';
-  const r=await jsonp({action:'data',t:SRV.tok,c:cid});
+  let r; try{r=await jsonp({action:'data',t:SRV.tok,c:cid});}catch(e){document.getElementById('main').innerHTML='<div class="card empty">El servidor tardo en responder, reintentando...</div>';await new Promise(x=>setTimeout(x,3000));r=await jsonp({action:'data',t:SRV.tok,c:cid});}
   if(!r.ok&&cid&&r.error!=='sesion'){toast(r.error);return loadServerData('');}
   if(!r.ok){lsSet('av_tok','');SRV.tok='';S.tab='login';document.getElementById('main').innerHTML=viewLogin(r.error==='sesion'?'Tu sesion vencio, volve a ingresar.':r.error);bindLogin();renderNav();return;}
   SRV.rol=r.rol; SRV.emp=r.emp||''; SRV.user=r.user; SRV.meta=r.meta||{};
