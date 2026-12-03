@@ -76,7 +76,7 @@ function bindLogin(){const p=document.getElementById('lgP');if(p)p.onkeydown=e=>
 async function loadServerData(cid){
   cid=cid||'';
   document.getElementById('main').innerHTML='<div class="card empty">Cargando '+(cid?'el cierre de '+esc(mLabel(cid)):'datos')+'...</div>';
-  let r; try{r=await jsonp({action:'data',t:SRV.tok,c:cid});}catch(e){document.getElementById('main').innerHTML='<div class="card empty">El servidor tardo en responder, reintentando...</div>';await new Promise(x=>setTimeout(x,3000));r=await jsonp({action:'data',t:SRV.tok,c:cid});}
+  let r; try{r=await jsonp({action:'data',t:SRV.tok,cie:cid});}catch(e){document.getElementById('main').innerHTML='<div class="card empty">El servidor tardo en responder, reintentando...</div>';await new Promise(x=>setTimeout(x,3000));r=await jsonp({action:'data',t:SRV.tok,cie:cid});}
   if(!r.ok&&cid&&r.error!=='sesion'){toast(r.error);return loadServerData('');}
   if(!r.ok){lsSet('av_tok','');SRV.tok='';S.tab='login';document.getElementById('main').innerHTML=viewLogin(r.error==='sesion'?'Tu sesion vencio, volve a ingresar.':r.error);bindLogin();renderNav();return;}
   SRV.rol=r.rol; SRV.emp=r.emp||''; SRV.user=r.user; SRV.meta=r.meta||{};
@@ -101,7 +101,7 @@ async function fetchParts(parts,cid,direct){
   const msg=()=>{const el=document.getElementById('main');if(el)el.innerHTML='<div class="card empty">Cargando datos... '+done+' de '+total+'</div>';};
   msg();
   async function one(j){
-    for(let t=0;t<3;t++){try{const r=await jsonp({action:'part',t:SRV.tok,c:cid||'',k:j.k,i:j.i,d:direct?'1':''},60000);if(r.ok){(got[j.k]=got[j.k]||[])[j.i]=r.d;done++;msg();return;}if(t===2)throw new Error(r.error);}catch(e){if(t===2)throw e;}await new Promise(r=>setTimeout(r,800));}
+    for(let t=0;t<3;t++){try{const r=await jsonp({action:'part',t:SRV.tok,cie:cid||'',k:j.k,i:j.i,d:direct?'1':''},60000);if(r.ok){(got[j.k]=got[j.k]||[])[j.i]=r.d;done++;msg();return;}if(t===2)throw new Error(r.error);}catch(e){if(t===2)throw e;}await new Promise(r=>setTimeout(r,800));}
   }
   let p=0; const worker=async()=>{while(p<jobs.length){const j=jobs[p++];await one(j);}};
   await Promise.all([worker(),worker(),worker(),worker()]);

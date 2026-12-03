@@ -81,7 +81,7 @@ function rutaGet_(p) {
   if (p.action === 'acciones') return { ok: true, acciones: acciones_(s) };
   if (p.action === 'cierres') return { ok: true, cierres: cierres_().map(function (c) { delete c._row; return c; }) };
   if (p.action === 'data') {
-    var cid = String(p.c || ''), lista = cierres_(), ci = null;
+    var cid = String(p.cie || ''), lista = cierres_(), ci = null;
     if (cid) { ci = lista.filter(function (c) { return c.id === cid; })[0]; if (!ci) return { ok: false, error: 'No existe el cierre ' + cid }; }
     var out = { ok: true, rol: s.rol, emp: s.emp, user: s.user, meta: meta_(), acciones: cid ? accionesCierre_(s, cid) : acciones_(s), cierre: cid, cierreDatosAl: ci ? ci.datosAl : '', cierreGuardado: ci ? ci.guardado : '',
       cierres: lista.map(function (c) { return { id: c.id, guardado: c.guardado, como: c.como, datosAl: c.datosAl }; }) }, blobs = {};
@@ -113,10 +113,10 @@ function rutaGet_(p) {
     if (p.d === '1') {
       if (s.rol !== 'ADMIN') return { ok: false, error: 'Sin permiso' };
       if (['so', 'si', 'plan', 'obj', 'kpi'].indexOf(p.k) < 0) return { ok: false, error: 'Tipo invalido' };
-      var b64 = leerB64_(p.k, String(p.c || '')), i = +p.i || 0;
+      var b64 = leerB64_(p.k, String(p.cie || '')), i = +p.i || 0;
       return b64 ? { ok: true, d: b64.substr(i * CHUNK, CHUNK), n: Math.ceil(b64.length / CHUNK) } : { ok: false, error: 'No hay ' + p.k };
     }
-    var v = CacheService.getScriptCache().get('blob_' + p.t + '_' + (p.c || 'act') + '_' + p.k + '_' + p.i);
+    var v = CacheService.getScriptCache().get('blob_' + p.t + '_' + (p.cie || 'act') + '_' + p.k + '_' + p.i);
     return v ? { ok: true, d: v } : { ok: false, error: 'parte vencida, recarga la pagina' };
   }
   return { ok: false, error: 'Accion desconocida' };
