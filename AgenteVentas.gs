@@ -586,7 +586,13 @@ function rutaGet_(p) {
     if (cid) { ci = lista.filter(function (c) { return c.id === cid; })[0]; if (!ci) return { ok: false, error: 'No existe el cierre ' + cid }; }
     var out = { ok: true, rol: s.rol, emp: s.emp, user: s.user, meta: meta_(), acciones: cid ? accionesCierre_(s, cid) : acciones_(s), cierre: cid, cierreDatosAl: ci ? ci.datosAl : '', cierreGuardado: ci ? ci.guardado : '',
       cierres: lista.map(function (c) { return { id: c.id, guardado: c.guardado, como: c.como, datosAl: c.datosAl }; }) }, blobs = {};
-    if (s.rol === 'ADMIN') { blobs.so = leerB64_('so', cid); blobs.si = leerB64_('si', cid); blobs.plan = leerB64_('plan', cid); blobs.obj = leerB64_('obj', cid); blobs.kpi = leerB64_('kpi', cid); }
+    if (s.rol === 'ADMIN') {
+      /* admin: no lee nada aca (asi responde rapido); cada parte se lee directo de Drive */
+      var dp = {};
+      ['so', 'si', 'plan', 'obj', 'kpi'].forEach(function (k) { var f = archivo_(k, cid); if (f) { var n = 4 * Math.ceil(f.getSize() / 3); dp[k] = Math.max(1, Math.ceil(n / CHUNK)); } });
+      out.parts = dp; out.direct = true;
+      return out;
+    }
     else {
       var so = leerJSON_('so', cid), si = leerJSON_('si', cid);
       if (so) blobs.so = gzB64_(JSON.stringify(packSO(filterSOByEmp(unpackSO(so), s.emp))));
@@ -605,6 +611,12 @@ function rutaGet_(p) {
     return out;
   }
   if (p.action === 'part') {
+    if (p.d === '1') {
+      if (s.rol !== 'ADMIN') return { ok: false, error: 'Sin permiso' };
+      if (['so', 'si', 'plan', 'obj', 'kpi'].indexOf(p.k) < 0) return { ok: false, error: 'Tipo invalido' };
+      var b64 = leerB64_(p.k, String(p.c || '')), i = +p.i || 0;
+      return b64 ? { ok: true, d: b64.substr(i * CHUNK, CHUNK), n: Math.ceil(b64.length / CHUNK) } : { ok: false, error: 'No hay ' + p.k };
+    }
     var v = CacheService.getScriptCache().get('blob_' + p.t + '_' + (p.c || 'act') + '_' + p.k + '_' + p.i);
     return v ? { ok: true, d: v } : { ok: false, error: 'parte vencida, recarga la pagina' };
   }
@@ -1030,5 +1042,6 @@ function diagnostico() {
   CacheService.getScriptCache().put('tok_diag', JSON.stringify({ user: 'diag', rol: 'ADMIN', emp: '' }), 600);
   var t0 = Date.now(), out;
   try { out = rutaGet_({ action: 'data', t: 'diag' }); Logger.log('partes: ' + JSON.stringify(out.parts)); } catch (e) { Logger.log('data ERROR: ' + e.message); return; }
+  var t1 = Date.now(), pt = rutaGet_({ action: 'part', t: 'diag', k: 'so', i: 0, d: '1' }); Logger.log('parte so 0: ok=' + pt.ok + ' | ' + (Date.now() - t1) + ' ms');
   Logger.log('data ok=' + out.ok + (out.error ? ' error=' + out.error : '') + ' | ' + (Date.now() - t0) + ' ms | respuesta ' + Math.round(JSON.stringify(out).length / 1024) + ' KB');
 }

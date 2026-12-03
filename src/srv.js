@@ -81,7 +81,7 @@ async function loadServerData(cid){
   if(!r.ok){lsSet('av_tok','');SRV.tok='';S.tab='login';document.getElementById('main').innerHTML=viewLogin(r.error==='sesion'?'Tu sesion vencio, volve a ingresar.':r.error);bindLogin();renderNav();return;}
   SRV.rol=r.rol; SRV.emp=r.emp||''; SRV.user=r.user; SRV.meta=r.meta||{};
   SRV.cierre=r.cierre||''; SRV.cierres=r.cierres||[]; SRV.cierreInfo=SRV.cierre?{id:SRV.cierre,datosAl:r.cierreDatosAl,guardado:r.cierreGuardado}:null;
-  const B=await fetchParts(r.parts||{},SRV.cierre);
+  const B=await fetchParts(r.parts||{},SRV.cierre,r.direct);
   S.so=B.so?unpackSO(JSON.parse(await unGzB64(B.so))):null;
   S.si=B.si?JSON.parse(await unGzB64(B.si)):null;
   S.plan=B.plan?JSON.parse(await unGzB64(B.plan)):null;
@@ -95,13 +95,13 @@ async function loadServerData(cid){
   updHeader(); render();
 }
 /* Baja los datos en partes, de a 4 en paralelo, con un reintento por parte */
-async function fetchParts(parts,cid){
+async function fetchParts(parts,cid,direct){
   const jobs=[]; Object.entries(parts).forEach(([k,n])=>{for(let i=0;i<n;i++)jobs.push({k,i});});
   const got={}, total=jobs.length; let done=0;
   const msg=()=>{const el=document.getElementById('main');if(el)el.innerHTML='<div class="card empty">Cargando datos... '+done+' de '+total+'</div>';};
   msg();
   async function one(j){
-    for(let t=0;t<3;t++){try{const r=await jsonp({action:'part',t:SRV.tok,c:cid||'',k:j.k,i:j.i},60000);if(r.ok){(got[j.k]=got[j.k]||[])[j.i]=r.d;done++;msg();return;}if(t===2)throw new Error(r.error);}catch(e){if(t===2)throw e;}await new Promise(r=>setTimeout(r,800));}
+    for(let t=0;t<3;t++){try{const r=await jsonp({action:'part',t:SRV.tok,c:cid||'',k:j.k,i:j.i,d:direct?'1':''},60000);if(r.ok){(got[j.k]=got[j.k]||[])[j.i]=r.d;done++;msg();return;}if(t===2)throw new Error(r.error);}catch(e){if(t===2)throw e;}await new Promise(r=>setTimeout(r,800));}
   }
   let p=0; const worker=async()=>{while(p<jobs.length){const j=jobs[p++];await one(j);}};
   await Promise.all([worker(),worker(),worker(),worker()]);
