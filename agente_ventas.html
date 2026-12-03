@@ -130,7 +130,7 @@ tfoot td{font-weight:800;background:#f6f9fd;position:sticky;bottom:0}
   <div class="brand">
     <div class="logo">AV</div>
     <div>
-      <p class="eyebrow">Agente de ventas &middot; CCU <span style="color:var(--muted);font-weight:600;letter-spacing:0">&middot; version 02/12</span></p>
+      <p class="eyebrow">Agente de ventas &middot; CCU <span style="color:var(--muted);font-weight:600;letter-spacing:0">&middot; version 30/11 17:35</span></p>
       <h1>Tablero comercial</h1>
       <span class="badge" id="badgeMes">Sin datos</span>
     </div>
@@ -1860,11 +1860,13 @@ async function sendMail(modo){
   const st=document.getElementById('mailSt'); st.innerHTML='Enviando...';
   const before=SRV.meta.ultimoEnvio||'';
   await post({action:'sendMail',t:SRV.tok,modo});
-  for(let i=0;i<45;i++){
-    await new Promise(r=>setTimeout(r,2000));
-    try{const s=await jsonp({action:'status',t:SRV.tok});if(s.ok&&s.meta.ultimoEnvio!==before){SRV.meta=s.meta;st.innerHTML='<span class="up">'+esc(s.meta.ultimoEnvioDetalle||'Enviado')+'</span>';return;}}catch(e){}
+  for(let i=0;i<200;i++){
+    await new Promise(r=>setTimeout(r,i<5?2000:4000));
+    try{const s=await jsonp({action:'status',t:SRV.tok});
+      if(s.ok&&s.meta.ultimoEnvio!==before){SRV.meta=s.meta;const d=s.meta.ultimoEnvioDetalle||'Enviado';st.innerHTML='<span class="'+(/^Error|Con error/.test(d)||/Con error/.test(d)?'dn':'up')+'">'+esc(d)+'</span>';return;}
+      if(s.ok&&s.meta.envioEstado)st.innerHTML=esc(s.meta.envioEstado)+' <span style="opacity:.6">(puede tardar unos minutos)</span>';}catch(e){}
   }
-  st.innerHTML='<span class="dn">No pude confirmar el envio. Revisa la pestana ENVIOS del Sheet.</span>';
+  st.innerHTML='<span class="dn">Sigue sin confirmarse despues de 12 minutos. Revisa la pestana ENVIOS del Sheet y tu bandeja de enviados.</span>';
 }
 
 function viewCargar(){

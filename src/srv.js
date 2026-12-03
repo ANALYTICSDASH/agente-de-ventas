@@ -129,9 +129,11 @@ async function sendMail(modo){
   const st=document.getElementById('mailSt'); st.innerHTML='Enviando...';
   const before=SRV.meta.ultimoEnvio||'';
   await post({action:'sendMail',t:SRV.tok,modo});
-  for(let i=0;i<45;i++){
-    await new Promise(r=>setTimeout(r,2000));
-    try{const s=await jsonp({action:'status',t:SRV.tok});if(s.ok&&s.meta.ultimoEnvio!==before){SRV.meta=s.meta;st.innerHTML='<span class="up">'+esc(s.meta.ultimoEnvioDetalle||'Enviado')+'</span>';return;}}catch(e){}
+  for(let i=0;i<200;i++){
+    await new Promise(r=>setTimeout(r,i<5?2000:4000));
+    try{const s=await jsonp({action:'status',t:SRV.tok});
+      if(s.ok&&s.meta.ultimoEnvio!==before){SRV.meta=s.meta;const d=s.meta.ultimoEnvioDetalle||'Enviado';st.innerHTML='<span class="'+(/^Error|Con error/.test(d)||/Con error/.test(d)?'dn':'up')+'">'+esc(d)+'</span>';return;}
+      if(s.ok&&s.meta.envioEstado)st.innerHTML=esc(s.meta.envioEstado)+' <span style="opacity:.6">(puede tardar unos minutos)</span>';}catch(e){}
   }
-  st.innerHTML='<span class="dn">No pude confirmar el envio. Revisa la pestana ENVIOS del Sheet.</span>';
+  st.innerHTML='<span class="dn">Sigue sin confirmarse despues de 12 minutos. Revisa la pestana ENVIOS del Sheet y tu bandeja de enviados.</span>';
 }

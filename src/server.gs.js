@@ -64,7 +64,7 @@ function doPost(e) {
 function sesion_(t) { if (!t) return null; var s = CacheService.getScriptCache().get('tok_' + t); return s ? JSON.parse(s) : null; }
 function meta_() {
   var p = P_().getProperties();
-  return { carga_so: p.carga_so || '', carga_si: p.carga_si || '', carga_plan: p.carga_plan || '', ultimaCarga: p.ultimaCargaTxt || '', datosAl: p.datosAl || '', ultimoEnvio: p.ultimoEnvio || '', ultimoEnvioDetalle: p.ultimoEnvioDetalle || '', horaEnvio: HORA_ENVIO };
+  return { carga_so: p.carga_so || '', carga_si: p.carga_si || '', carga_plan: p.carga_plan || '', ultimaCarga: p.ultimaCargaTxt || '', datosAl: p.datosAl || '', ultimoEnvio: p.ultimoEnvio || '', ultimoEnvioDetalle: p.ultimoEnvioDetalle || '', envioEstado: p.envioEstado || '', horaEnvio: HORA_ENVIO };
 }
 function rutaGet_(p) {
   if (p.action === 'login') {
@@ -180,7 +180,12 @@ function contactos_() {
   return Object.keys(by).map(function (d) { return { emp: d, mails: by[d] }; });
 }
 function enviar_(modo) {
-  var so0 = leerJSON_('so'); if (!so0) return { ok: false, error: 'No hay sell out cargado' };
+  P_().setProperty('envioEstado', 'Armando los datos...');
+  try { return enviarInterno_(modo); }
+  catch (e) { P_().setProperties({ ultimoEnvio: nowTxt_(), ultimoEnvioDetalle: 'Error: ' + (e.message || e), envioEstado: '' }); return { ok: false, error: String(e.message || e) }; }
+}
+function enviarInterno_(modo) {
+  var so0 = leerJSON_('so'); if (!so0) throw new Error('No hay sell out cargado');
   var so = unpackSO(so0), si = leerJSON_('si'), acc = todasAcciones_(), datosAl = P_().getProperty('datosAl') || todayIso_();
   var plan = leerJSON_('plan'), kpi = leerJSON_('kpi'), obj = leerJSON_('obj');
   /* lo que se calcula una sola vez sobre todos los distribuidores */
@@ -190,10 +195,12 @@ function enviar_(modo) {
   var OA = null; if (si && obj && obj.meses) { var om = obj.meses[si.months[si.months.length - 1]]; if (om && om.vals && Object.keys(om.vals).length) OA = { alloc: objAlloc(om.vals, si), meta: om.meta }; }
   var ctx = { soFull: so, siFull: si, plan: plan, planRes: planRes, K: K, OA: OA, datosAl: datosAl, acc: acc };
   var admin = Session.getEffectiveUser().getEmail(), log = SS_().getSheetByName('ENVIOS'), ok = 0, det = [];
-  contactos_().forEach(function (c) {
+  var cts = contactos_();
+  cts.forEach(function (c, i) {
+    P_().setProperty('envioEstado', 'Enviando ' + c.emp + ' (' + (i + 1) + ' de ' + cts.length + ')...');
     var estado, para = modo === 'prueba' ? admin : c.mails.join(',');
     try {
-      if (!para) throw new Error('sin mail cargado');
+      if (!para) throw new Error('sin mail cargado en la pestana contactos');
       var soF = filterSOByEmp(so, c.emp); if (!soF.rows.length) throw new Error('no encontre "' + c.emp + '" en el sell out');
       var rep = reporte_(soF.emps[0], soF, si ? filterSIByEmp(si, c.emp) : null, ctx);
       GmailApp.sendEmail(para, (modo === 'prueba' ? '[PRUEBA] ' : '') + rep.asunto, rep.texto, { htmlBody: rep.html, attachments: rep.adjuntos, name: 'Agente de Ventas' });
@@ -202,7 +209,7 @@ function enviar_(modo) {
     log.appendRow([nowTxt_(), modo, c.emp, para, estado]);
   });
   var txt = (modo === 'prueba' ? 'Prueba: ' + ok + ' mails enviados a ' + admin : ok + ' mails enviados a los distribuidores') + (det.length ? '. Con error: ' + det.join(' | ') : '');
-  P_().setProperties({ ultimoEnvio: nowTxt_(), ultimoEnvioDetalle: txt });
+  P_().setProperties({ ultimoEnvio: nowTxt_(), ultimoEnvioDetalle: txt, envioEstado: '' });
   return { ok: true, detalle: txt };
 }
 
