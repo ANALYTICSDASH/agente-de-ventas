@@ -7,7 +7,7 @@ function viewCargar(){
     '<input type="file" id="fi" accept=".xlsx" multiple style="display:none">'+
     '<div class="status" id="status"></div></div>'+
     '<div class="card"><h3>Datos cargados</h3>'+(SRV.on?'<div><b>Sell out:</b> '+esc(SRV.meta.carga_so||'sin cargar')+'</div><div><b>Sell in:</b> '+esc(SRV.meta.carga_si||'sin cargar')+'</div>':line('so','Sell out')+line('si','Sell in'))+(SRV.on?'<div><b>Plan Espacios:</b> '+esc(SRV.meta.carga_plan||'sin cargar')+'</div>':line('plan','Plan Espacios'))+'<div><b>Stock:</b> <span class="mut">proximamente</span></div></div>'+
-    mailCardHTML();
+    cierreCardHTML()+mailCardHTML();
 }
 
 /* ---------------- Carga ---------------- */
@@ -46,8 +46,9 @@ function bindDrop(){
 function go(t){S.tab=t;render();window.scrollTo(0,0);}
 function updHeader(){
   const ms=S.so?S.so.months:(S.si?S.si.months:null);
-  document.getElementById('badgeMes').textContent=ms?'Trimestre '+ms.map(mLabel).join(' - '):'Sin datos';
-  const p=[]; if(SRV.on&&SRV.tok) p.push('<span class="badge">'+(SRV.rol==='ADMIN'?'Admin':esc(SRV.emp))+'</span>');
+  document.getElementById('badgeMes').textContent=(SRV.cierre?'Cierre '+mLabel(SRV.cierre)+' · ':'')+(ms?'Trimestre '+ms.map(mLabel).join(' - '):'Sin datos');
+  document.getElementById('badgeMes').classList.toggle('badge-cierre',!!SRV.cierre);
+  const p=[]; const cs=cierreSelectHTML(); if(cs) p.push(cs); if(SRV.on&&SRV.tok) p.push('<span class="badge">'+(SRV.rol==='ADMIN'?'Admin':esc(SRV.emp))+'</span>');
   document.getElementById('hdrInfo').innerHTML=p.join(' ')+(SRV.on&&SRV.tok?' <button class="btn sec" style="min-height:30px;padding:4px 10px;font-size:12px" onclick="logout()">Salir</button>':'');
   updPeriod();
 }
@@ -67,10 +68,11 @@ function render(){
   renderNav();
   if(SRV.on&&!SRV.tok){const mE=document.getElementById('main');mE.className='mod-resumen';mE.innerHTML=viewLogin();bindLogin();return;}
   if((S.tab==='cargar'||S.tab==='objetivos'||S.tab==='kpi')&&SRV.rol!=='ADMIN') S.tab='resumen';
+  if(SRV.cierre&&S.tab==='cargar') S.tab='resumen';
   const V={resumen:viewResumen,vendedores:viewVendedores,clientes:viewClientes,marcas:viewMarcas,acciones:viewAcciones,plan:viewPlan,objetivos:viewObjetivos,kpi:viewKpi,sellin:viewSellIn,cargar:viewCargar}[S.tab]||viewResumen;
   const ae=document.activeElement, focusQ=ae&&ae.id==='cliQ', pos=focusQ?ae.selectionStart:0;
   const mainEl=document.getElementById('main'); mainEl.className='mod-'+(S.tab in TAB_INFO?S.tab:'resumen');
-  mainEl.innerHTML='<div class="section-heading"><div><h2>'+(Object.fromEntries(TABS_ALL)[S.tab]||'')+'</h2><p>'+(TAB_INFO[S.tab]||'')+'</p></div></div>'+V();
+  mainEl.innerHTML=cierreBannerHTML()+'<div class="section-heading"><div><h2>'+(Object.fromEntries(TABS_ALL)[S.tab]||'')+'</h2><p>'+(TAB_INFO[S.tab]||'')+'</p></div></div>'+V();
   bindDrop();
   const q=document.getElementById('cliQ');
   if(q){q.oninput=()=>{S.cliQ=q.value;clearTimeout(q._t);q._t=setTimeout(render,250);}; if(focusQ){q.focus();q.setSelectionRange(pos,pos);}}

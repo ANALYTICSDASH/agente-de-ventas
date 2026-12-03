@@ -2,7 +2,7 @@
    Si API_URL esta vacia el tablero funciona en modo local (los datos quedan en este navegador).
    Con API_URL: login, los datos y las acciones viven en el Google Sheet / Drive y cada distribuidor ve solo lo suyo. */
 const API_URL='https://script.google.com/macros/s/AKfycbxpjs5WDnQ1PCT8FyWrmZmj2g2O8vzS_gh9ZBEXeOCzhdeapopdyMhxZKXj5jD3Q2cvKQ/exec';
-const SRV={on:false,url:'',tok:'',rol:'ADMIN',emp:'',user:'',meta:{}};
+const SRV={on:false,url:'',tok:'',rol:'ADMIN',emp:'',user:'',meta:{},cierre:'',cierres:[],cierreInfo:null};
 SRV.url=(API_URL||lsGet('av_api','')).trim(); SRV.on=!!SRV.url;
 /* Pide al Apps Script: primero con fetch (CORS) y si no anda, con JSONP. Si fallan los dos, dice por que. */
 async function jsonp(params,timeoutMs){
@@ -40,10 +40,12 @@ async function unGzB64(b64){
 }
 const Store={
   async saveAcc(a){
+    if(enCierre())return;
     if(!SRV.on){lsSet('av_acciones',JSON.stringify(ACC));return;}
     await post({action:'saveAccion',t:SRV.tok,accion:a}); await refreshAcc(a.id);
   },
   async delAcc(id){
+    if(enCierre())return;
     if(!SRV.on){lsSet('av_acciones',JSON.stringify(ACC));return;}
     await post({action:'delAccion',t:SRV.tok,id}); await refreshAcc();
   }
@@ -71,39 +73,46 @@ async function doLogin(){
   }catch(e){document.getElementById('main').innerHTML=viewLogin(e.message);bindLogin();}
 }
 function bindLogin(){const p=document.getElementById('lgP');if(p)p.onkeydown=e=>{if(e.key==='Enter')doLogin();};}
-async function loadServerData(){
-  document.getElementById('main').innerHTML='<div class="card empty">Cargando datos...</div>';
-  const r=await jsonp({action:'data',t:SRV.tok});
+async function loadServerData(cid){
+  cid=cid||'';
+  document.getElementById('main').innerHTML='<div class="card empty">Cargando '+(cid?'el cierre de '+esc(mLabel(cid)):'datos')+'...</div>';
+  const r=await jsonp({action:'data',t:SRV.tok,c:cid});
+  if(!r.ok&&cid&&r.error!=='sesion'){toast(r.error);return loadServerData('');}
   if(!r.ok){lsSet('av_tok','');SRV.tok='';S.tab='login';document.getElementById('main').innerHTML=viewLogin(r.error==='sesion'?'Tu sesion vencio, volve a ingresar.':r.error);bindLogin();renderNav();return;}
   SRV.rol=r.rol; SRV.emp=r.emp||''; SRV.user=r.user; SRV.meta=r.meta||{};
-  const B=await fetchParts(r.parts||{});
+  SRV.cierre=r.cierre||''; SRV.cierres=r.cierres||[]; SRV.cierreInfo=SRV.cierre?{id:SRV.cierre,datosAl:r.cierreDatosAl,guardado:r.cierreGuardado}:null;
+  const B=await fetchParts(r.parts||{},SRV.cierre);
   S.so=B.so?unpackSO(JSON.parse(await unGzB64(B.so))):null;
   S.si=B.si?JSON.parse(await unGzB64(B.si)):null;
   S.plan=B.plan?JSON.parse(await unGzB64(B.plan)):null;
   S.obj=B.obj?JSON.parse(await unGzB64(B.obj)):null;
   S.kpi=B.kpi?JSON.parse(await unGzB64(B.kpi)):null;
   ACC=r.acciones||[];
-  if(SRV.meta.datosAl) document.getElementById('datosAl').value=SRV.meta.datosAl;
-  S.tab=S.so?'resumen':(SRV.rol==='ADMIN'?'cargar':'resumen');
+  let da=SRV.meta.datosAl; if(SRV.cierre){da=SRV.cierreInfo.datosAl||'';if(!da||da.replace(/-/g,'').slice(0,6)>SRV.cierre)da=finDeMes(SRV.cierre);}
+  if(da) document.getElementById('datosAl').value=da;
+  S.f={emp:'',vend:'',fam:'',marca:''};
+  if(!S.tab||S.tab==='login'||(SRV.cierre&&S.tab==='cargar')||!S.so) S.tab=S.so?'resumen':(SRV.rol==='ADMIN'?'cargar':'resumen');
   updHeader(); render();
 }
 /* Baja los datos en partes, de a 4 en paralelo, con un reintento por parte */
-async function fetchParts(parts){
+async function fetchParts(parts,cid){
   const jobs=[]; Object.entries(parts).forEach(([k,n])=>{for(let i=0;i<n;i++)jobs.push({k,i});});
   const got={}, total=jobs.length; let done=0;
   const msg=()=>{const el=document.getElementById('main');if(el)el.innerHTML='<div class="card empty">Cargando datos... '+done+' de '+total+'</div>';};
   msg();
   async function one(j){
-    for(let t=0;t<3;t++){try{const r=await jsonp({action:'part',t:SRV.tok,k:j.k,i:j.i},60000);if(r.ok){(got[j.k]=got[j.k]||[])[j.i]=r.d;done++;msg();return;}if(t===2)throw new Error(r.error);}catch(e){if(t===2)throw e;}await new Promise(r=>setTimeout(r,800));}
+    for(let t=0;t<3;t++){try{const r=await jsonp({action:'part',t:SRV.tok,c:cid||'',k:j.k,i:j.i},60000);if(r.ok){(got[j.k]=got[j.k]||[])[j.i]=r.d;done++;msg();return;}if(t===2)throw new Error(r.error);}catch(e){if(t===2)throw e;}await new Promise(r=>setTimeout(r,800));}
   }
   let p=0; const worker=async()=>{while(p<jobs.length){const j=jobs[p++];await one(j);}};
   await Promise.all([worker(),worker(),worker(),worker()]);
   const out={}; Object.keys(got).forEach(k=>out[k]=got[k].join('')); return out;
 }
-function logout(){lsSet('av_tok','');SRV.tok='';S.so=null;S.si=null;ACC=[];S.tab='login';updHeader();render();}
+function logout(){lsSet('av_tok','');SRV.tok='';SRV.cierre='';SRV.cierres=[];SRV.cierreInfo=null;S.so=null;S.si=null;ACC=[];S.tab='login';updHeader();render();}
 
 /* Subida del dia (admin): parsea en el navegador, comprime y manda al Apps Script */
+function enCierre(){if(SRV.on&&SRV.cierre){toast('Estas viendo el cierre de '+mLabel(SRV.cierre)+': no se guardan cambios. Volve a los datos actuales.');return true;}return false;}
 async function uploadKind(kind,obj,log){
+  if(enCierre()){log('<span class="dn">No se guardo: estas viendo un cierre.</span>');return false;}
   const payload=kind==='so'?JSON.stringify(packSO(obj)):JSON.stringify(obj);
   const gz=await gzB64(payload);
   log('Subiendo '+({so:'sell out',si:'sell in',plan:'Plan Espacios',obj:'objetivos',kpi:'KPI'}[kind])+' al Sheet ('+fInt(gz.length/1024)+' KB)...');
@@ -136,4 +145,44 @@ async function sendMail(modo){
       if(s.ok&&s.meta.envioEstado)st.innerHTML=esc(s.meta.envioEstado)+' <span style="opacity:.6">(puede tardar unos minutos)</span>';}catch(e){}
   }
   st.innerHTML='<span class="dn">Sigue sin confirmarse despues de 12 minutos. Revisa la pestana ENVIOS del Sheet y tu bandeja de enviados.</span>';
+}
+
+/* ---------------- Cierres de mes ---------------- */
+function finDeMes(ym){const y=+ym.slice(0,4),m=+ym.slice(4,6),d=new Date(y,m,0).getDate();return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');}
+async function verCierre(cid){closeModal&&closeModal();await loadServerData(cid||'');}
+function cierreSelectHTML(){
+  if(!SRV.on||!SRV.tok||!SRV.cierres.length) return '';
+  return '<label class="cierre-sel">Ver <select onchange="verCierre(this.value)"><option value="">Datos actuales</option>'+
+    SRV.cierres.map(c=>'<option value="'+esc(c.id)+'"'+(SRV.cierre===c.id?' selected':'')+'>Cierre '+esc(mLabel(c.id))+'</option>').join('')+'</select></label>';
+}
+function cierreBannerHTML(){
+  if(!SRV.cierre) return '';
+  const c=SRV.cierreInfo||{};
+  return '<div class="cierre-banner"><div><b>Estas viendo el cierre de '+esc(mLabel(SRV.cierre))+'</b> <span>Foto de los datos guardada el '+esc(c.guardado||'-')+(c.datosAl?' &middot; datos al '+esc(c.datosAl.split('-').reverse().join('/')):'')+'. Solo lectura.</span></div><button class="btn sec" onclick="verCierre(\'\')">Volver a los datos actuales</button></div>';
+}
+function cierreCardHTML(){
+  if(!SRV.on) return '<div class="card"><h3>Cierres de mes</h3><div class="mut">Los cierres se guardan en el servidor: conecta el tablero con el Apps Script para usarlos.</div></div>';
+  const ms=[...new Set([...(S.so?S.so.months:[]),...(S.si?S.si.months:[])])].sort().reverse();
+  const lista=SRV.cierres.length?'<table class="tbl"><thead><tr><th>Mes</th><th>Guardado</th><th>Como</th><th></th></tr></thead><tbody>'+
+    SRV.cierres.map(c=>'<tr><td><b>'+esc(mLabel(c.id))+'</b></td><td>'+esc(c.guardado)+'</td><td>'+esc(c.como)+'</td><td><button class="btn sec" style="min-height:30px;padding:4px 10px;font-size:12px" onclick="verCierre(\''+esc(c.id)+'\')">Ver</button></td></tr>').join('')+'</tbody></table>':'<div class="mut">Todavia no hay cierres guardados.</div>';
+  return '<div class="card"><h3>Cierres de mes</h3>'+
+    '<div>Cuando subis un sell out o sell in que ya trae un <b>mes nuevo</b>, el tablero guarda solo una foto de como quedo el mes anterior (sell out, sell in, Plan Espacios, objetivos, KPI y acciones). Despues la abris desde el selector <b>Ver</b> de arriba.</div>'+
+    '<div class="mut" style="margin:6px 0 10px">Tambien podes guardarla a mano, por ejemplo despues de la ultima carga del mes. Si ese mes ya tenia cierre, se reemplaza.</div>'+
+    (ms.length?'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><select id="cierreMes">'+ms.map(m=>'<option value="'+m+'">'+esc(mLabel(m))+'</option>').join('')+'</select><button class="btn" onclick="guardarCierre()">Guardar cierre ahora</button></div>':'')+
+    '<div id="cierreSt" class="status"></div>'+lista+'</div>';
+}
+async function guardarCierre(){
+  if(enCierre())return;
+  const mes=document.getElementById('cierreMes').value, st=document.getElementById('cierreSt');
+  if(SRV.cierres.some(c=>c.id===mes)&&!confirm('Ya hay un cierre de '+mLabel(mes)+'. Reemplazarlo con los datos de ahora?'))return;
+  st.innerHTML='Guardando el cierre de '+esc(mLabel(mes))+'...';
+  const before=SRV.meta.ultimoCierre||'';
+  await post({action:'cierre',t:SRV.tok,mes});
+  for(let i=0;i<40;i++){
+    await new Promise(r=>setTimeout(r,2000));
+    try{const s=await jsonp({action:'status',t:SRV.tok});if(s.ok&&s.meta.ultimoCierre&&s.meta.ultimoCierre!==before){SRV.meta=s.meta;
+      const l=await jsonp({action:'cierres',t:SRV.tok});if(l.ok)SRV.cierres=l.cierres;updHeader();render();
+      const s2=document.getElementById('cierreSt');if(s2)s2.innerHTML='<span class="up">'+esc(s.meta.ultimoCierreDetalle||'Cierre guardado')+'</span>';return;}}catch(e){}
+  }
+  st.innerHTML='<span class="dn">No pude confirmar el cierre. Revisa la pestana CIERRES del Sheet.</span>';
 }

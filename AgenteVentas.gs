@@ -525,6 +525,7 @@ function setup() {
   hoja_('contactos', ['DISTRIBUIDOR', 'MAIL', 'NOMBRE'], [['MYS', '', ''], ['REGION CENTRO', '', ''], ['TRUCCO', '', '']]);
   hoja_('acciones', ['ID', 'NOMBRE', 'JSON', 'ACTUALIZADO'], []);
   hoja_('ENVIOS', ['FECHA', 'MODO', 'DISTRIBUIDOR', 'PARA', 'ESTADO'], []);
+  hojaCierres_();
   if (!P_().getProperty('FOLDER_ID')) {
     var f = DriveApp.createFolder('AgenteVentas_datos');
     P_().setProperty('FOLDER_ID', f.getId());
@@ -565,7 +566,7 @@ function doPost(e) {
 function sesion_(t) { if (!t) return null; var s = CacheService.getScriptCache().get('tok_' + t); return s ? JSON.parse(s) : null; }
 function meta_() {
   var p = P_().getProperties();
-  return { carga_so: p.carga_so || '', carga_si: p.carga_si || '', carga_plan: p.carga_plan || '', ultimaCarga: p.ultimaCargaTxt || '', datosAl: p.datosAl || '', ultimoEnvio: p.ultimoEnvio || '', ultimoEnvioDetalle: p.ultimoEnvioDetalle || '', envioEstado: p.envioEstado || '', horaEnvio: HORA_ENVIO };
+  return { carga_so: p.carga_so || '', carga_si: p.carga_si || '', carga_plan: p.carga_plan || '', ultimaCarga: p.ultimaCargaTxt || '', datosAl: p.datosAl || '', ultimoEnvio: p.ultimoEnvio || '', ultimoEnvioDetalle: p.ultimoEnvioDetalle || '', envioEstado: p.envioEstado || '', ultimoCierre: p.ultimoCierre || '', ultimoCierreDetalle: p.ultimoCierreDetalle || '', horaEnvio: HORA_ENVIO };
 }
 function rutaGet_(p) {
   if (p.action === 'login') {
@@ -579,28 +580,32 @@ function rutaGet_(p) {
   var s = sesion_(p.t); if (!s) return { ok: false, error: 'sesion' };
   if (p.action === 'status') return { ok: true, meta: meta_() };
   if (p.action === 'acciones') return { ok: true, acciones: acciones_(s) };
+  if (p.action === 'cierres') return { ok: true, cierres: cierres_().map(function (c) { delete c._row; return c; }) };
   if (p.action === 'data') {
-    var out = { ok: true, rol: s.rol, emp: s.emp, user: s.user, meta: meta_(), acciones: acciones_(s) }, blobs = {};
-    if (s.rol === 'ADMIN') { blobs.so = leerB64_('so'); blobs.si = leerB64_('si'); blobs.plan = leerB64_('plan'); blobs.obj = leerB64_('obj'); blobs.kpi = leerB64_('kpi'); }
+    var cid = String(p.c || ''), lista = cierres_(), ci = null;
+    if (cid) { ci = lista.filter(function (c) { return c.id === cid; })[0]; if (!ci) return { ok: false, error: 'No existe el cierre ' + cid }; }
+    var out = { ok: true, rol: s.rol, emp: s.emp, user: s.user, meta: meta_(), acciones: cid ? accionesCierre_(s, cid) : acciones_(s), cierre: cid, cierreDatosAl: ci ? ci.datosAl : '', cierreGuardado: ci ? ci.guardado : '',
+      cierres: lista.map(function (c) { return { id: c.id, guardado: c.guardado, como: c.como, datosAl: c.datosAl }; }) }, blobs = {};
+    if (s.rol === 'ADMIN') { blobs.so = leerB64_('so', cid); blobs.si = leerB64_('si', cid); blobs.plan = leerB64_('plan', cid); blobs.obj = leerB64_('obj', cid); blobs.kpi = leerB64_('kpi', cid); }
     else {
-      var so = leerJSON_('so'), si = leerJSON_('si');
+      var so = leerJSON_('so', cid), si = leerJSON_('si', cid);
       if (so) blobs.so = gzB64_(JSON.stringify(packSO(filterSOByEmp(unpackSO(so), s.emp))));
       if (si) blobs.si = gzB64_(JSON.stringify(filterSIByEmp(si, s.emp)));
-      var pl = leerJSON_('plan'); if (pl) blobs.plan = gzB64_(JSON.stringify(filterPlanByEmp(pl, s.emp)));
+      var pl = leerJSON_('plan', cid); if (pl) blobs.plan = gzB64_(JSON.stringify(filterPlanByEmp(pl, s.emp)));
     }
     /* los datos van en partes chicas (las respuestas grandes las corta el navegador) */
     var cache = CacheService.getScriptCache(), parts = {}, lote = {}, nl = 0;
     Object.keys(blobs).forEach(function (k) {
       var b = blobs[k]; if (!b) return;
       var n = Math.ceil(b.length / CHUNK); parts[k] = n;
-      for (var i = 0; i < n; i++) { lote['blob_' + p.t + '_' + k + '_' + i] = b.substr(i * CHUNK, CHUNK); if (++nl >= 8) { cache.putAll(lote, SESION_SEG); lote = {}; nl = 0; } }
+      for (var i = 0; i < n; i++) { lote['blob_' + p.t + '_' + (cid || 'act') + '_' + k + '_' + i] = b.substr(i * CHUNK, CHUNK); if (++nl >= 8) { cache.putAll(lote, SESION_SEG); lote = {}; nl = 0; } }
     });
     if (nl) cache.putAll(lote, SESION_SEG);
     out.parts = parts;
     return out;
   }
   if (p.action === 'part') {
-    var v = CacheService.getScriptCache().get('blob_' + p.t + '_' + p.k + '_' + p.i);
+    var v = CacheService.getScriptCache().get('blob_' + p.t + '_' + (p.c || 'act') + '_' + p.k + '_' + p.i);
     return v ? { ok: true, d: v } : { ok: false, error: 'parte vencida, recarga la pagina' };
   }
   return { ok: false, error: 'Accion desconocida' };
@@ -611,12 +616,14 @@ function rutaPost_(b) {
   var lock = LockService.getScriptLock(); lock.waitLock(30000);
   try {
     if (b.action === 'upload') {
+      try { autoCierre_(b.kind, b.gz); } catch (e) { P_().setProperty('ultimoCierreDetalle', 'No pude guardar el cierre automatico: ' + (e.message || e)); }
       guardarGz_(b.kind, b.gz);
       var pr = {}; pr['carga_' + b.kind] = nowTxt_(); pr.ultimaCarga = String(Date.now()); pr.ultimaCargaTxt = nowTxt_();
       if (b.datosAl) pr.datosAl = b.datosAl;
       P_().setProperties(pr);
       return { ok: true };
     }
+    if (b.action === 'cierre') { guardarCierre_(b.mes, 'manual'); return { ok: true }; }
     if (b.action === 'saveAccion') { guardarAccion_(b.accion); return { ok: true }; }
     if (b.action === 'delAccion') { borrarAccion_(b.id); return { ok: true }; }
     if (b.action === 'sendMail') { lock.releaseLock(); return enviar_(b.modo === 'real' ? 'real' : 'prueba'); }
@@ -626,16 +633,59 @@ function rutaPost_(b) {
 
 /* ---------- Datos en Drive ---------- */
 function carpeta_() { var id = P_().getProperty('FOLDER_ID'); if (!id) throw new Error('Falta ejecutar setup()'); return DriveApp.getFolderById(id); }
-function archivo_(kind) { var it = carpeta_().getFilesByName(kind + '.json.gz'); return it.hasNext() ? it.next() : null; }
+function archivo_(kind, cid) { var it = carpetaDe_(cid).getFilesByName(kind + '.json.gz'); return it.hasNext() ? it.next() : null; }
+
+/* ---------- Cierres de mes: copia fija de todos los datos al terminar cada mes ---------- */
+function carpetaCierres_() { var c = carpeta_(), it = c.getFoldersByName('cierres'); return it.hasNext() ? it.next() : c.createFolder('cierres'); }
+function carpetaDe_(cid) {
+  if (!cid) return carpeta_();
+  cid = String(cid); if (!/^\d{6}$/.test(cid)) throw new Error('Cierre invalido');
+  var it = carpetaCierres_().getFoldersByName(cid); if (!it.hasNext()) throw new Error('No existe el cierre ' + cid);
+  return it.next();
+}
+function hojaCierres_() { return hoja_('CIERRES', ['MES', 'GUARDADO', 'COMO', 'DATOS_AL', 'ULTIMA_CARGA'], []); }
+function cierres_() {
+  hojaCierres_();
+  return filas_('CIERRES').map(function (r) {
+    var m = r.MES instanceof Date ? Utilities.formatDate(r.MES, TZ_(), 'yyyyMM') : String(r.MES).replace(/\D/g, '');
+    var da = r.DATOS_AL instanceof Date ? Utilities.formatDate(r.DATOS_AL, TZ_(), 'yyyy-MM-dd') : String(r.DATOS_AL || '');
+    var g = r.GUARDADO instanceof Date ? Utilities.formatDate(r.GUARDADO, TZ_(), 'dd/MM/yyyy HH:mm') : String(r.GUARDADO || '');
+    return { id: m, guardado: g, como: String(r.COMO || ''), datosAl: da, _row: r._row };
+  }).filter(function (c) { return /^\d{6}$/.test(c.id); }).sort(function (a, b) { return a.id < b.id ? 1 : -1; });
+}
+function guardarCierre_(mes, como) {
+  mes = String(mes); if (!/^\d{6}$/.test(mes)) throw new Error('Mes invalido');
+  var cc = carpetaCierres_(), it = cc.getFoldersByName(mes);
+  while (it.hasNext()) it.next().setTrashed(true);
+  var dst = cc.createFolder(mes);
+  ['so', 'si', 'plan', 'obj', 'kpi'].forEach(function (k) { var f = archivo_(k); if (f) f.makeCopy(k + '.json.gz', dst); });
+  var acc = todasAcciones_().map(function (a) { delete a._row; return a; });
+  dst.createFile(Utilities.newBlob(Utilities.gzip(Utilities.newBlob(JSON.stringify(acc), 'application/json')).getBytes(), 'application/gzip', 'acc.json.gz'));
+  var sh = hojaCierres_();
+  cierres_().filter(function (c) { return c.id === mes; }).sort(function (a, b) { return b._row - a._row; }).forEach(function (c) { sh.deleteRow(c._row); });
+  sh.appendRow(["'" + mes, nowTxt_(), como, "'" + (P_().getProperty('datosAl') || ''), P_().getProperty('ultimaCargaTxt') || '']);
+  P_().setProperties({ ultimoCierre: nowTxt_() + ' ' + mes, ultimoCierreDetalle: 'Cierre de ' + mLabel(mes) + ' guardado (' + como + ')' });
+}
+function ultimoMes_(o) { var m = o && o.months; return m && m.length ? m.slice().sort()[m.length - 1] : ''; }
+/* Al subir un sell out o sell in que trae un mes nuevo, guarda antes el cierre del mes que termino (si no estaba guardado) */
+function autoCierre_(kind, b64) {
+  if (kind !== 'so' && kind !== 'si') return;
+  var viejo = leerJSON_(kind); if (!viejo) return;
+  var nuevo = JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(b64), 'application/x-gzip')).getDataAsString('UTF-8'));
+  var mV = ultimoMes_(viejo), mN = ultimoMes_(nuevo);
+  if (!mV || !mN || mN <= mV) return;
+  if (cierres_().some(function (c) { return c.id === mV; })) return;
+  guardarCierre_(mV, 'automatico al cargar ' + mLabel(mN));
+}
 function guardarGz_(kind, b64) {
   if (['so', 'si', 'plan', 'obj', 'kpi'].indexOf(kind) < 0) throw new Error('Tipo invalido');
   var blob = Utilities.newBlob(Utilities.base64Decode(b64), 'application/gzip', kind + '.json.gz');
   var old = carpeta_().getFilesByName(kind + '.json.gz'); while (old.hasNext()) old.next().setTrashed(true);
   carpeta_().createFile(blob);
 }
-function leerB64_(kind) { var f = archivo_(kind); return f ? Utilities.base64Encode(f.getBlob().getBytes()) : null; }
-function leerJSON_(kind) {
-  var f = archivo_(kind); if (!f) return null;
+function leerB64_(kind, cid) { var f = archivo_(kind, cid); return f ? Utilities.base64Encode(f.getBlob().getBytes()) : null; }
+function leerJSON_(kind, cid) {
+  var f = archivo_(kind, cid); if (!f) return null;
   var b = f.getBlob().setContentType('application/x-gzip');
   return JSON.parse(Utilities.ungzip(b).getDataAsString('UTF-8'));
 }
@@ -645,6 +695,11 @@ function gzB64_(str) { return Utilities.base64Encode(Utilities.gzip(Utilities.ne
 function todasAcciones_() { return filas_('acciones').map(function (r) { try { var a = JSON.parse(r.JSON); a._row = r._row; return a; } catch (e) { return null; } }).filter(Boolean); }
 function acciones_(s) {
   return todasAcciones_().filter(function (a) { return s.rol === 'ADMIN' || !a.emp || sameEmp(a.emp, s.emp); }).map(function (a) { delete a._row; return a; });
+}
+function accionesCierre_(s, cid) {
+  var f = archivo_('acc', cid), a = [];
+  if (f) try { a = JSON.parse(Utilities.ungzip(f.getBlob().setContentType('application/x-gzip')).getDataAsString('UTF-8')); } catch (e) { a = []; }
+  return a.filter(function (x) { return s.rol === 'ADMIN' || !x.emp || sameEmp(x.emp, s.emp); });
 }
 function guardarAccion_(a) {
   var sh = SS_().getSheetByName('acciones'), ex = todasAcciones_().filter(function (x) { return x.id === a.id; })[0];
