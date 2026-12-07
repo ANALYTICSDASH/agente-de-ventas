@@ -282,9 +282,10 @@ function enviarInterno_(modo) {
 
 /* ---------- KPI del lado del servidor (misma logica que la solapa KPI) ---------- */
 function kpiCfgMes_(kpi, ym) {
+  kpiUse(ym);
   var c = kpi && kpi.meses && kpi.meses[ym]; if (!c) c = { gen: {}, adj: {}, man: {}, planModo: 'alguno' };
   if (!c.modo) { c.modo = 'prom'; c.inc = 5; c.base = 'cerrados'; }
-  c.gen = c.gen || {}; c.adj = c.adj || {}; c.man = c.man || {};
+  c.gen = c.gen || {}; c.adj = c.adj || {}; c.man = c.man || {}; c.var = c.var || {}; c.tasas = c.tasas || { cz: 2.5, ag: 2 };
   return c;
 }
 function kpiServer_(so, planRes, cfg, datosAl) {
@@ -365,7 +366,7 @@ function reporte_(empName, so, si, ctx) {
   /* 2. KPI */
   if (ctx.K && eFull >= 0) {
     var K = ctx.K, R = K.rows(eFull, ''), S0 = K.score(R);
-    html += h2_('2. KPI ' + M, 'Puntaje sobre 1,00 con los pesos del KPI. % = alcance / objetivo con tope 100%. Objetivo: ' + (K.cfg.modo === 'prom' ? 'promedio del trimestre' + (+K.cfg.inc ? ' + ' + K.cfg.inc + '%' : '') : 'objetivo general abierto por peso') + ', con los ajustes cargados.');
+    html += h2_('2. KPI ' + M, 'Esquema ' + esc_(kpiEsquema(ms[L]).nombre) + '. Puntaje sobre 1,00 con los pesos del KPI. % = alcance / objetivo con tope 100%. Objetivo: ' + (K.cfg.modo === 'prom' ? 'promedio del trimestre' + (+K.cfg.inc ? ' + ' + K.cfg.inc + '%' : '') : 'objetivo general abierto por peso') + ', con los ajustes cargados.');
     html += '<table cellspacing="0" cellpadding="0" style="width:100%"><tr>' + kpiBox_('Puntaje', n2_(S0.t), 'sobre 1,00') + kpiBox_('Sobre lo medido', pc_(S0.w ? S0.t / S0.w : null), 'indicadores medidos: ' + pc_(S0.w) + ' del peso') +
       KPI_CATS.filter(function (c) { return c.w > 0; }).slice(0, 2).map(function (c) { var p = R.filter(function (r) { return r.d.c === c.k; }).reduce(function (s, r) { return s + (r.pts || 0); }, 0); return kpiBox_(c.l, pc_(p / c.w), n2_(p) + ' de ' + n2_(c.w)); }).join('') + '</tr></table>';
     var kr = [];
@@ -379,10 +380,18 @@ function reporte_(empName, so, si, ctx) {
       });
     });
     html += tabla_(['Indicador', 'Objetivo', 'Alcance', 'Proy.', M1, '%', 'Puntos', 'Falta'], kr, 1);
+    /* variable a cobrar */
+    var vv = (K.cfg.var || {})[ctx.soFull.emps[eFull]] || {}, tz = K.cfg.tasas || { cz: 2.5, ag: 2 };
+    if (vv.cz != null || vv.ag != null) {
+      var vcz = vv.cz != null ? vv.cz * tz.cz / 100 : 0, vag = vv.ag != null ? vv.ag * tz.ag / 100 : 0, v100 = vcz + vag;
+      html += '<div style="font-weight:bold;margin-top:6px">Variable a cobrar</div>' + tabla_(['Concepto', 'Sell in con impuestos', 'Tasa', 'Al 100%'], [
+        ['Cerveza', vv.cz != null ? '$ ' + n0_(vv.cz) : '-', n1_(tz.cz) + '%', '$ ' + n0_(vcz)], ['Aguas', vv.ag != null ? '$ ' + n0_(vv.ag) : '-', n1_(tz.ag) + '%', '$ ' + n0_(vag)],
+        ['<b>Total al 100%</b>', '', '', '<b>$ ' + n0_(v100) + '</b>'], ['<b>A cobrar con el puntaje ' + n2_(S0.t) + '</b>', '', '', '<b class="v">$ ' + n0_(v100 * S0.t) + '</b>'], ['Queda en la mesa', '', '', '<span class="r">$ ' + n0_(v100 * (1 - S0.t)) + '</span>']], 1);
+    }
     /* puntaje por vendedor */
     var vks = Object.keys(ctx.soFull.vends).filter(function (vk) { return ctx.soFull.vends[vk].e === eFull && K.M[L].v[vk]; });
     var vr = vks.map(function (vk) { var s = K.score(K.rows(eFull, vk)); return { n: ctx.soFull.vends[vk].name, t: s.t, w: s.w }; }).sort(function (a, b) { return (b.w ? b.t / b.w : 0) - (a.w ? a.t / a.w : 0); });
-    html += '<div style="font-weight:bold;margin-top:6px">Puntaje por vendedor <span style="font-weight:normal;color:#5b7087;font-size:11.5px">(sin PDV ni Trade, que se cargan por distribuidor)</span></div>' +
+    html += '<div style="font-weight:bold;margin-top:6px">Puntaje por vendedor <span style="font-weight:normal;color:#5b7087;font-size:11.5px">(sin los indicadores manuales, que se cargan por distribuidor)</span></div>' +
       tabla_(['Vendedor', 'Puntaje', 'Peso medido', 'Sobre lo medido'], vr.map(function (v) { return [esc_(v.n), n2_(v.t), pc_(v.w), pcTag_(v.w ? v.t / v.w : null)]; }), 1);
     /* faltantes de cada indicador de compradores para el adjunto */
     var cnt = KPI_DEFS.filter(function (d) { return d.t === 'fam' || d.t === 'cc' || d.t === 'plan'; }), base = null;

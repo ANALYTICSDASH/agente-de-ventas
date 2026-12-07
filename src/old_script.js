@@ -98,7 +98,8 @@ function detectType(rows){
     if(line.includes('COD CLI')&&line.includes('VENDEDOR')) return 'so';
     if(norm(rows[r][0])==='DISTRIBUIDOR') return 'si';
     if(norm(rows[r][0])==='ESTIMADO DE CIERRE') return 'obj';
-    if(norm(rows[r][0])==='KPI') return 'kpi';
+    if(norm(rows[r][0])==='KPI'||(rows[r].some(x=>norm(x)==='KPI')&&rows[r].filter(x=>x!=null&&String(x).trim()!=='').length<=2)) return 'kpi';
+    if(line.includes('FAMILIA')&&line.includes('PTO MEDIO')) return 'kpi';
     if(line.includes('STOCK')) return 'stock';
   }
   return null;

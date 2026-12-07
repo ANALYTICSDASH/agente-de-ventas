@@ -419,14 +419,14 @@ function leviteStats(rows, nm) {
 }
 
 /* ===== KPI (modelo del Excel KPI: % = alcance/objetivo con tope 100%, puntos = % x peso indicador x peso categoria) ===== */
-var KPI_CATS = [
+var KPI_CATS_V1 = [
   { k: 'VOL', l: 'Volumen', w: 0.25 }, { k: 'CONV', l: 'Convivencia', w: 0.12 }, { k: 'CC', l: 'CC compradores', w: 0.12 },
   { k: 'LEAGUE', l: 'CCU League', w: 0.21 }, { k: 'GOLES', l: 'Goles (informativo)', w: 0 }, { k: 'PDV', l: 'PDV', w: 0.08 },
   { k: 'TRADE', l: 'Trade', w: 0.10 }, { k: 'FOCO', l: 'Clientes foco', w: 0.07 }, { k: 'PENAL', l: 'Penal', w: 0.05 }
 ];
 /* t: hl (HL de familias), fam (compradores de la familia), cc (compradores segun condiciones), plan (Plan Espacios), man (carga manual)
    mode all = tiene que cumplir todas las condiciones; any = alcanza con una. x = como se llama en el Excel (categoria|indicador) */
-var KPI_DEFS = [
+var KPI_DEFS_V1 = [
   { id: 'vol_cz', c: 'VOL', l: 'Cerveza', u: 'HL', pm: 0.35, t: 'hl', fams: ['CERVEZA'], x: 'VOLUMEN|CERVEZA' },
   { id: 'vol_ag', c: 'VOL', l: 'Aguas', u: 'HL', pm: 0.35, t: 'hl', fams: ['AGUA MINERAL', 'AGUA SABORIZADA'], x: 'VOLUMEN|AGUAS' },
   { id: 'vol_vs', c: 'VOL', l: 'Vinos y sidras', u: 'HL', pm: 0.30, t: 'hl', fams: ['VINOS', 'SIDRA'], x: 'VOLUMEN|VINOS Y SIDRAS' },
@@ -456,10 +456,42 @@ var KPI_DEFS = [
   { id: 'foco_plan', c: 'FOCO', l: 'CCC Plan Espacios', pm: 1, t: 'plan', x: 'CLIENTES FOCO|CCC PLAN ESPACIOS' },
   { id: 'pen_imp00', c: 'PENAL', l: 'CC Imperial 00', pm: 1, t: 'cc', conds: [{ m: 'IMPERIAL', d: ['CERO'] }], x: 'PENAL|CC IMPERIAL 00' }
 ];
+/* Esquema desde diciembre 2026 (Excel "Variables DIC"): sale PDV, Trade, Clientes foco y Penal; entran Goles con peso y Lanzamientos */
+var KPI_CATS_V2 = [
+  { k: 'VOL', l: 'Volumen', w: 0.25 }, { k: 'CONV', l: 'Convivencia', w: 0.12 }, { k: 'CC', l: 'CC compradores', w: 0.12 },
+  { k: 'LEAGUE', l: 'CCU League', w: 0.21 }, { k: 'GOLES', l: 'Goles', w: 0.09 }, { k: 'LANZ', l: 'Lanzamientos', w: 0.21 }
+];
+var KPI_DEFS_V2 = KPI_DEFS_V1.filter(function (d) { return d.c === 'VOL' || d.c === 'CONV' || d.c === 'CC'; }).concat([
+  { id: 'lg_mil', c: 'LEAGUE', l: 'Miller', pm: 0.1, t: 'cc', conds: [{ m: 'MILLER' }], x: 'CCU LEAGUE|MILLER' },
+  { id: 'lg_rmx', c: 'LEAGUE', l: 'Schneider Remix', pm: 0.1, t: 'cc', conds: [{ m: 'SCHNEIDER', d: ['REMIX'] }], x: 'CCU LEAGUE|REMIX' },
+  { id: 'lg_sa', c: 'LEAGUE', l: 'Amstel + Schneider', pm: 0.1, t: 'cc', conds: [{ m: 'SCHNEIDER' }, { m: 'AMSTEL' }], x: 'CCU LEAGUE|AMSTEL Y SCHNEIDER' },
+  { id: 'lg_gro', c: 'LEAGUE', l: 'Grolsch', pm: 0.1, t: 'cc', conds: [{ m: 'GROLSCH' }], x: 'CCU LEAGUE|GROLSCH' },
+  { id: 'lg_full', c: 'LEAGUE', l: 'Full Sport', pm: 0.1, t: 'cc', conds: [{ m: 'FULL SPORT' }], x: 'CCU LEAGUE|FULL SPORT' },
+  { id: 'lg_vl', c: 'LEAGUE', l: 'Villavicencio + Levite', pm: 0.1, t: 'cc', conds: [{ m: 'VILLAVICENCIO' }, { m: 'LEVITE' }], x: 'CCU LEAGUE|VILLAVICENCIO LEVITE' },
+  { id: 'lg_lch', c: 'LEAGUE', l: 'Levite formato chico (500 cc)', pm: 0.1, t: 'cc', mode: 'any', conds: [{ m: 'LEVITE', d: ['500'] }, { m: 'LEVITE CERO', d: ['500'] }], x: 'CCU LEAGUE|LEVITE F CHICO' },
+  { id: 'lg_vin', c: 'LEAGUE', l: 'La Celia / Graffigna / O61', pm: 0.1, t: 'cc', mode: 'any', conds: [{ m: 'LA CELIA' }, { m: 'GRAFFIGNA' }, { m: 'O 61' }], x: 'CCU LEAGUE|LA CELIA GRAFF O61' },
+  { id: 'lg_ston', c: 'LEAGUE', l: 'Stones', pm: 0.1, t: 'cc', conds: [{ m: 'STONES' }], x: 'CCU LEAGUE|STONES' },
+  { id: 'lg_spz', c: 'LEAGUE', l: 'Spritz (1888)', pm: 0.1, t: 'cc', conds: [{ m: 'SAENZ BRIONES', d: ['SPRITZ'] }], x: 'CCU LEAGUE|SPRITZ' },
+  { id: 'gol_gama', c: 'GOLES', l: 'Gama cerveza', pm: 0.5, t: 'man', x: 'CCU LEAGUE|GAMA CERVEZA' },
+  { id: 'gol_na', c: 'GOLES', l: 'CC si cerveza no analcoholicos', pm: 0.5, t: 'man', x: 'CCU LEAGUE|CC SI CVZA NO ANALCOLICOS' },
+  { id: 'lz_sto', c: 'LANZ', l: 'Stones', pm: 1 / 3, t: 'cc', conds: [{ m: 'STONES' }], x: 'LANZAMIENTOS|STONE' },
+  { id: 'lz_pf', c: 'LANZ', l: 'Pura Frutta', pm: 1 / 3, t: 'cc', conds: [{ m: 'PURA FRUTTA' }], x: ['LANZAMIENTOS|PURA FRUTA', 'LANZAMIENTOS|PURA FRURTA', 'LANZAMIENTOS|PURA FRUTTA'] },
+  { id: 'lz_spz', c: 'LANZ', l: 'Spritz (1888)', pm: 1 / 3, t: 'cc', conds: [{ m: 'SAENZ BRIONES', d: ['SPRITZ'] }], x: 'LANZAMIENTOS|SPRITZ' }
+]);
+/* el Excel de diciembre dice "C COMPRADORES" en lugar de "CC COMPRADORES" */
+KPI_DEFS_V1.forEach(function (d) { if (d.c === 'CC') d.x = [d.x, d.x.replace('CC COMPRADORES', 'C COMPRADORES')]; });
+/* Cada mes se mide con el esquema vigente en ese mes */
+var KPI_ESQUEMAS = [{ desde: '000000', cats: KPI_CATS_V1, defs: KPI_DEFS_V1, nombre: 'hasta noviembre 2026' }, { desde: '202612', cats: KPI_CATS_V2, defs: KPI_DEFS_V2, nombre: 'desde diciembre 2026' }];
+function kpiEsquema(ym) { var e = KPI_ESQUEMAS[0]; KPI_ESQUEMAS.forEach(function (x) { if (String(ym || '') >= x.desde) e = x; }); return e; }
+var KPI_CATS = KPI_CATS_V2, KPI_DEFS = KPI_DEFS_V2;
+function kpiUse(ym) { var e = kpiEsquema(ym); KPI_CATS = e.cats; KPI_DEFS = e.defs; return e; }
+/* todos los indicadores de todos los esquemas (se calculan siempre, asi el promedio de meses anteriores existe) */
+var KPI_ALL = (function () { var seen = {}, out = []; KPI_ESQUEMAS.forEach(function (e) { e.defs.forEach(function (d) { if (!seen[d.id]) { seen[d.id] = 1; out.push(d); } }); }); return out; })();
+function kpiXKeys(d) { return (Array.isArray(d.x) ? d.x : [d.x]).map(function (x) { var p = x.split('|'); return norm(p[0]) + '|' + norm(p[1]); }); }
 function kpiCat(k) { for (var i = 0; i < KPI_CATS.length; i++) if (KPI_CATS[i].k === k) return KPI_CATS[i]; return null; }
 /* Valor de cada indicador automatico por cliente y por mes */
 function kpiPerClient(so, planRes, planModo) {
-  var nm = so.months.length, defs = KPI_DEFS.filter(function (d) { return d.t === 'cc'; });
+  var nm = so.months.length, defs = KPI_ALL.filter(function (d) { return d.t === 'cc'; });
   var comp = defs.map(function (d) { return d.conds.map(function (c) { return { bk: brandKey(c.m), d: c.d ? c.d.map(norm) : null }; }); });
   var cli = new Map();
   so.rows.forEach(function (r) {
@@ -478,7 +510,7 @@ function kpiPerClient(so, planRes, planModo) {
   cli.forEach(function (x, ck) {
     x.v = x.st.map(function (s, k) {
       var o = {};
-      KPI_DEFS.forEach(function (d) {
+      KPI_ALL.forEach(function (d) {
         if (d.t === 'hl') o[d.id] = d.fams.reduce(function (a, f) { return a + (s.hl[f] || 0); }, 0);
         else if (d.t === 'fam') o[d.id] = (d.g === 'c' ? okBeer(s.fam) : okWater(s.fam)) ? 1 : 0;
       });
@@ -495,7 +527,7 @@ function kpiPerClient(so, planRes, planModo) {
 }
 /* Suma los valores de un grupo de clientes para un mes (o para todos los meses si k = -1) */
 function kpiSum(cli, filtro, k) {
-  var o = {}; KPI_DEFS.forEach(function (d) { if (d.t !== 'man') o[d.id] = 0; }); o._both = 0;
+  var o = {}; KPI_ALL.forEach(function (d) { if (d.t !== 'man') o[d.id] = 0; }); o._both = 0;
   cli.forEach(function (x, ck) { if (!filtro(x, ck)) return; (k < 0 ? x.v : [x.v[k]]).forEach(function (v) { for (var id in o) o[id] += v[id] || 0; }); });
   return o;
 }

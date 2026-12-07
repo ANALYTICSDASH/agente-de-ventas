@@ -1,6 +1,6 @@
 /* ---------------- KPI (solo admin) ---------------- */
 function kpiMes(){return S.so?S.so.months[S.so.months.length-1]:null;}
-function kpiCfg(){const ym=kpiMes();S.kpi=S.kpi||{meses:{}};S.kpi.meses=S.kpi.meses||{};const c=S.kpi.meses[ym]||(S.kpi.meses[ym]={gen:{},adj:{},man:{},planModo:'alguno'});if(!c.modo){c.modo='prom';c.inc=5;c.base='cerrados';}return c;}
+function kpiCfg(){const ym=kpiMes();kpiUse(ym);S.kpi=S.kpi||{meses:{}};S.kpi.meses=S.kpi.meses||{};const c=S.kpi.meses[ym]||(S.kpi.meses[ym]={gen:{},adj:{},man:{},planModo:'alguno'});if(!c.modo){c.modo='prom';c.inc=5;c.base='cerrados';}c.var=c.var||{};c.tasas=c.tasas||{cz:2.5,ag:2};return c;}
 let KPI_CACHE=null;
 function kpiData(){
   const cfg=kpiCfg(), pr=S.plan?planData():null;
@@ -70,7 +70,7 @@ function viewKpi(){
   h+='<div class="kpis">'+K('Puntaje '+mLabel(ms[L]),new Intl.NumberFormat('es-AR',{maximumFractionDigits:2,minimumFractionDigits:2}).format(tot),'sobre 1,00 &middot; '+(vk?esc(S.so.vends[vk].name):e>=0?esc(short(S.so.emps[e])):'total'))+
     K('Sobre lo medible',fPct(maxW?tot/maxW:null),'indicadores medidos: '+fPct(maxW)+' del peso')+
     catPts.map(x=>K(x.c.l,fPct(x.p/x.w),fPct(x.p)+' de '+fPct(x.w))).slice(0,4).join('')+'</div>';
-  if(vk) h+='<div class="mut" style="margin:-6px 0 10px;font-size:12px">A nivel vendedor no entran PDV ni Trade (son de carga manual por distribuidor): el puntaje es sobre lo medible.</div>';
+  if(vk) h+='<div class="mut" style="margin:-6px 0 10px;font-size:12px">A nivel vendedor no entran los indicadores manuales ('+esc([...new Set(KPI_DEFS.filter(d=>d.t==='man').map(d=>kpiCat(d.c).l))].join(', '))+'), que se cargan por distribuidor: el puntaje es sobre lo medible.</div>';
   const f2=x=>x==null?'-':new Intl.NumberFormat('es-AR',{maximumFractionDigits:2}).format(x);
   const fmtV=(r,v)=>v==null?'<span class="mut">-</span>':r.d.t==='hl'?fHL(v):r.d.t==='man'&&r.d.agg==='avg'&&v<=1.5?fPct(v):fInt(v);
   let rows='';
@@ -85,12 +85,13 @@ function viewKpi(){
       if(r.d.id==='conv_ag'){const cur=vk?(D.vL.get(vk)||{}):e>=0?(D.eL.get(e)||{}):D.totL;rows+='<tr><td style="padding-left:18px" class="mut">Convivencia (cerveza y agua / cerveza)</td><td></td><td></td><td class="n"><b>'+fInt(cur._both)+'</b></td><td></td><td></td><td class="n">'+fPct(cur.conv_cz?cur._both/cur.conv_cz:null)+'</td><td></td><td></td></tr>';}
     });
   });
-  h+='<div class="card"><h3>Tablero KPI <small>'+mLabel(ms[L])+(P>1?' (mes en curso: el volumen se puede ver proyectado)':'')+' &middot; % = alcance / objetivo con tope 100% &middot; puntos = % x peso</small></h3><div class="tw" style="max-height:none"><table><thead><tr><th>Indicador</th><th class="n">Peso</th><th class="n">Objetivo</th><th class="n">Alcance</th><th class="n">Proy.</th><th class="n">'+mLabel(ms[L-1]||'')+'</th><th class="n">%</th><th class="n">Puntos</th><th class="n">Falta</th></tr></thead><tbody>'+rows+
+  h+='<div class="card"><h3>Tablero KPI <small>'+mLabel(ms[L])+' &middot; esquema '+esc(kpiEsquema(ms[L]).nombre)+(P>1?' (mes en curso: el volumen se puede ver proyectado)':'')+' &middot; % = alcance / objetivo con tope 100% &middot; puntos = % x peso</small></h3><div class="tw" style="max-height:none"><table><thead><tr><th>Indicador</th><th class="n">Peso</th><th class="n">Objetivo</th><th class="n">Alcance</th><th class="n">Proy.</th><th class="n">'+mLabel(ms[L-1]||'')+'</th><th class="n">%</th><th class="n">Puntos</th><th class="n">Falta</th></tr></thead><tbody>'+rows+
     '</tbody><tfoot><tr><td>Total</td><td class="n">100%</td><td></td><td></td><td></td><td></td><td class="n">'+fPct(maxW?tot/maxW:null)+'</td><td class="n">'+f2(tot)+'</td><td></td></tr></tfoot></table></div></div>';
+  if(!vk) h+=kpiVarHTML(e,useP);
   /* ranking por distribuidor o vendedor */
   const sc=list=>list.map(([lab,ee,vv])=>{const rr=kpiRows(ee,vv).filter(r=>r.peso>0&&!r.na);const t=rr.reduce((s,r)=>s+(pts(r)||0),0),w=rr.filter(r=>r.pct!=null).reduce((s,r)=>s+r.peso,0);return {lab,t,w,n:w?t/w:null};});
   const rk=e<0?sc(S.so.emps.map((x,i)=>[x,i,''])):sc(vends.map(([k,v])=>[v.name,e,k]));
-  h+='<div class="card"><h3>'+(e<0?'Puntaje por distribuidor':'Puntaje por vendedor')+' <small>'+(e<0?'':'sobre lo medible (sin PDV ni Trade)')+'</small></h3>'+table('kpirk',[{k:'lab',l:e<0?'Distribuidor':'Vendedor'},{k:'t',l:'Puntaje',n:1,f:r=>f2(r.t)},{k:'w',l:'Peso medible',n:1,f:r=>fPct(r.w)},{k:'n',l:'Sobre lo medible',n:1,f:r=>bar(r.n),sv:r=>r.n}],rk,{sort:{k:'n',d:-1}})+'</div>';
+  h+='<div class="card"><h3>'+(e<0?'Puntaje por distribuidor':'Puntaje por vendedor')+' <small>'+(e<0?'':'sobre lo medible (sin los indicadores manuales)')+'</small></h3>'+table('kpirk',[{k:'lab',l:e<0?'Distribuidor':'Vendedor'},{k:'t',l:'Puntaje',n:1,f:r=>f2(r.t)},{k:'w',l:'Peso medible',n:1,f:r=>fPct(r.w)},{k:'n',l:'Sobre lo medible',n:1,f:r=>bar(r.n),sv:r=>r.n}],rk,{sort:{k:'n',d:-1}})+'</div>';
   return h;
 }
 function kpiEditHTML(e){
@@ -111,8 +112,9 @@ function kpiEditHTML(e){
       '<td class="n">'+(prom?fmtP(d,sum):cfg.gen[d.id]?'<span class="'+(Math.abs(sum-cfg.gen[d.id])<1?'up':'dn')+'">'+fmtP(d,sum)+'</span>':'')+'</td></tr>';
   });
   h+='</tbody></table></div>';
-  h+='<div class="filters" style="border:0;box-shadow:none;padding:10px 0 0"><label>Clientes foco: cuenta como cumplido el Plan Espacios si<select id="kpiPlanModo"><option value="alguno"'+(cfg.planModo==='alguno'?' selected':'')+'>cumple cerveza o agua</option><option value="ccu"'+(cfg.planModo==='ccu'?' selected':'')+'>cumple cerveza</option><option value="ado"'+(cfg.planModo==='ado'?' selected':'')+'>cumple agua</option><option value="ambos"'+(cfg.planModo==='ambos'?' selected':'')+'>cumple los dos</option></select></label></div></div>';
-  h+='<div class="card"><h3>Indicadores manuales <small>no salen del sell out: carga el objetivo y el alcance de cada distribuidor (en Repago y Ejecucion usa 0,8 = 80%)</small></h3><div class="tw" style="max-height:none"><table><thead><tr><th>Indicador</th><th class="n">Objetivo general</th>'+S.so.emps.map(x=>'<th class="n">'+esc(short(x))+'<br><span style="font-weight:500;text-transform:none">objetivo / alcance</span></th>').join('')+'</tr></thead><tbody>'+
+  if(KPI_DEFS.some(d=>d.t==='plan')) h+='<div class="filters" style="border:0;box-shadow:none;padding:10px 0 0"><label>Clientes foco: cuenta como cumplido el Plan Espacios si<select id="kpiPlanModo"><option value="alguno"'+(cfg.planModo==='alguno'?' selected':'')+'>cumple cerveza o agua</option><option value="ccu"'+(cfg.planModo==='ccu'?' selected':'')+'>cumple cerveza</option><option value="ado"'+(cfg.planModo==='ado'?' selected':'')+'>cumple agua</option><option value="ambos"'+(cfg.planModo==='ambos'?' selected':'')+'>cumple los dos</option></select></label></div>';
+  h+='</div>';
+  h+='<div class="card"><h3>Indicadores manuales <small>no salen del sell out: carga el objetivo y el alcance de cada distribuidor'+(man.some(d=>d.agg==='avg')?' (en los porcentajes usa 0,8 = 80%)':'')+'</small></h3><div class="tw" style="max-height:none"><table><thead><tr><th>Indicador</th><th class="n">Objetivo general</th>'+S.so.emps.map(x=>'<th class="n">'+esc(short(x))+'<br><span style="font-weight:500;text-transform:none">objetivo / alcance</span></th>').join('')+'</tr></thead><tbody>'+
     man.map(d=>'<tr><td>'+esc(kpiCat(d.c).l)+' &middot; <b>'+esc(d.l)+'</b></td><td class="n">'+inp('data-kg="'+d.id+'"',cfg.gen[d.id],null,80)+'</td>'+S.so.emps.map(x=>{const m=(cfg.man[x]||{})[d.id]||{};return '<td class="n">'+inp('data-km="'+esc(x)+'|'+d.id+'|obj"',m.obj,cfg.gen[d.id]!=null?cfg.gen[d.id]:'',70)+' '+inp('data-km="'+esc(x)+'|'+d.id+'|alc"',m.alc,'',70)+'</td>';}).join('')+'</tr>').join('')+'</tbody></table></div></div>';
   if(e>=0){
     const emp=S.so.emps[e], vends=Object.entries(S.so.vends).filter(([k,v])=>v.e===e&&D.v3.has(k)).sort((a,b)=>a[1].name.localeCompare(b[1].name));
@@ -120,6 +122,7 @@ function kpiEditHTML(e){
       auto.map(d=>{const oe=kpiObjE(d,e,D,cfg);let sum=0;const cells=vends.map(([k])=>{const te=(D.e3.get(e)||{})[d.id]||0,w=(D.v3.get(k)||{})[d.id]||0,prop=prom?kpiProm(d,D,'v',k):(oe!=null&&te?kpiRound(d,oe*w/te):null);sum+=kpiObjV(d,k,D,cfg)||0;return '<td class="n"><span class="mut" style="font-size:11px">'+fmtP(d,prop)+'</span> '+inp('data-ka="V|'+esc(k)+'|'+d.id+'"',cfg.adj['V|'+k+'|'+d.id],fmtP(d,prop),64)+'</td>';}).join('');
         return '<tr><td><b>'+esc(d.l)+'</b></td><td class="n">'+fmtP(d,oe)+'</td>'+cells+'<td class="n">'+(oe!=null?'<span class="'+(Math.abs(sum-oe)<1?'up':'dn')+'">'+fmtP(d,sum)+'</span>':'')+'</td></tr>';}).join('')+'</tbody></table></div></div>';
   }
+  h+=kpiVarEditHTML(inp);
   h+='<div style="display:flex;gap:8px;margin-bottom:14px"><button class="btn" onclick="saveKpiForm()">Guardar objetivos</button><button class="btn sec" onclick="if(confirm(\'Borrar todos los ajustes manuales y volver al propuesto?\')){kpiCfg().adj={};saveKpi();}">Volver todo al propuesto</button></div>';
   return h;
 }
@@ -128,6 +131,8 @@ async function saveKpiForm(){
   document.querySelectorAll('[data-kg]').forEach(i=>{if(i.value==='')delete cfg.gen[i.dataset.kg];else cfg.gen[i.dataset.kg]=+i.value;});
   document.querySelectorAll('[data-ka]').forEach(i=>{if(i.value==='')delete cfg.adj[i.dataset.ka];else cfg.adj[i.dataset.ka]=+i.value;});
   document.querySelectorAll('[data-km]').forEach(i=>{const [emp,id,f]=i.dataset.km.split('|');cfg.man[emp]=cfg.man[emp]||{};cfg.man[emp][id]=cfg.man[emp][id]||{};if(i.value==='')delete cfg.man[emp][id][f];else cfg.man[emp][id][f]=+i.value;});
+  document.querySelectorAll('[data-kv]').forEach(i=>{const [emp,f]=i.dataset.kv.split('|');cfg.var[emp]=cfg.var[emp]||{};if(i.value==='')delete cfg.var[emp][f];else cfg.var[emp][f]=+i.value;});
+  document.querySelectorAll('[data-kt]').forEach(i=>{if(i.value!=='')cfg.tasas[i.dataset.kt]=+i.value;});
   const pm=document.getElementById('kpiPlanModo'); if(pm) cfg.planModo=pm.value;
   const mo=document.getElementById('kpiModo'); if(mo){cfg.modo=mo.value;cfg.inc=+document.getElementById('kpiInc').value||0;cfg.base=document.getElementById('kpiBase').value;}
   await saveKpi();
@@ -139,23 +144,27 @@ async function saveKpi(){
 }
 /* Importa el Excel KPI: toma la columna OBJETIVO como objetivo general */
 function parseKpiXlsx(rows){
+  kpiCfg();
   let h=-1; for(let r=0;r<10;r++){const L=(rows[r]||[]).map(x=>normX(x));if(L.includes('OBJETIVO')&&L.includes('FAMILIA')){h=r;break;}}
   if(h<0) throw new Error('No encontre la fila de titulos (FAMILIA / OBJETIVO)');
   const H=rows[h].map(x=>normX(x)), cC=H.indexOf('CATEGORIA'), cF=H.indexOf('FAMILIA'), cO=H.indexOf('OBJETIVO');
-  const map={}; KPI_DEFS.forEach(d=>{const [a,b]=d.x.split('|');map[norm(a)+'|'+norm(b)]=d.id;});
-  const gen={}; let cat='';
+  const map={}; KPI_DEFS.forEach(d=>kpiXKeys(d).forEach(k=>map[k]=d.id));
+  const gen={}, rec=new Set(); let cat='';
   for(let r=h+1;r<rows.length;r++){
     const R=rows[r]||[]; if(R[cC]!=null&&String(R[cC]).trim()) cat=normX(R[cC]);
-    if(R[cF]==null||R[cO]==null||R[cO]==='') continue;
-    const id=map[cat+'|'+normX(R[cF])]; if(id) gen[id]=+R[cO];
+    if(R[cF]==null) continue;
+    const id=map[cat+'|'+normX(R[cF])]; if(!id) continue; rec.add(id);
+    if(R[cO]!=null&&R[cO]!==''&&!isNaN(+R[cO])) gen[id]=+R[cO];
   }
-  if(!Object.keys(gen).length) throw new Error('No reconoci ningun indicador del Excel KPI');
-  return gen;
+  if(!rec.size) throw new Error('No reconoci ningun indicador del Excel KPI');
+  const falt=KPI_DEFS.filter(d=>!rec.has(d.id)).map(d=>kpiCat(d.c).l+' '+d.l);
+  return {gen,rec:rec.size,falt};
 }
 
 /* Clientes que no cumplen un indicador de compradores en el mes, con su historia del trimestre */
 let KPI_FALT=null;
 function openKpiFaltan(id,fil){
+  kpiCfg();
   const d=KPI_DEFS.find(x=>x.id===id), D=kpiData(), so=S.so, ms=so.months, L=ms.length-1;
   const e=S.kpiEmp===''||S.kpiEmp==null?-1:+S.kpiEmp, vk=e>=0&&S.kpiVend&&S.so.vends[S.kpiVend]&&S.so.vends[S.kpiVend].e===e?S.kpiVend:'';
   let base=null; if(d.t==='plan'){base=new Set();(planData()||[]).forEach(p=>{if(p.ck&&p.acepta)base.add(p.ck);});}
@@ -183,4 +192,29 @@ function exportKpiFaltan(){
   const head=['Distribuidor','Vendedor','Cod','Cliente','Localidad','Ramo'].concat(ms.map(m=>d.l+' '+mLabel(m)),['HL '+mLabel(ms[L]),'Prioridad']);
   const lines=[head.join(';')].concat(cl.map(r=>[S.so.emps[r.c?r.c.e:0],r.v.name,r.c?r.c.cod:'',r.c?r.c.name:'',r.c?r.c.loc:'',r.c?r.c.ramo:''].concat(r.h.map(x=>x?'SI':'NO'),[String(Math.round(r.hl[L]*100)/100).replace('.',','),r.ult?'Recuperar':r.antes?'Cumplio en el trimestre':'Nunca']).map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(';')));
   downloadCSV(lines,'faltan_'+d.l.replace(/[^\w]+/g,'_')+'_'+scope.replace(/[^\w]+/g,'_')+'.csv');
+}
+
+/* ---------------- Variable a cobrar: sell in con impuestos x tasa, ajustado por el puntaje ---------------- */
+function kpiVarCalc(e,useP){
+  const cfg=kpiCfg(), emp=S.so.emps[e], v=cfg.var[emp]||{}, rs=kpiRows(e,''), sc=rs.filter(r=>r.peso>0&&!r.na).reduce((s,r)=>s+((useP?r.ptsP:r.pts)||0),0);
+  const cz=v.cz!=null?v.cz*(cfg.tasas.cz||0)/100:null, ag=v.ag!=null?v.ag*(cfg.tasas.ag||0)/100:null;
+  return {emp,v,sc,cz,ag,al100:(cz||0)+(ag||0),alc:((cz||0)+(ag||0))*sc,has:v.cz!=null||v.ag!=null,tasas:cfg.tasas};
+}
+function kpiVarHTML(e,useP){
+  const fm=x=>x==null?'<span class="mut">-</span>':'$ '+fInt(x);
+  const list=e>=0?[kpiVarCalc(e,useP)]:S.so.emps.map((x,i)=>kpiVarCalc(i,useP));
+  if(!list.some(x=>x.has)) return '<div class="card"><h3>Variable a cobrar <small>'+mLabel(kpiMes())+'</small></h3><div class="mut">Carga el sell in con impuestos del mes de cada distribuidor en <b>Objetivos y ajustes</b> y aca ves cuanto cobra segun su puntaje.</div></div>';
+  const t=list[0].tasas;
+  return '<div class="card"><h3>Variable a cobrar <small>'+mLabel(kpiMes())+' &middot; cerveza '+String(t.cz).replace('.',',')+'% y aguas '+String(t.ag).replace('.',',')+'% del sell in con impuestos, por el puntaje'+(useP?' proyectado':'')+'</small></h3><div class="tw" style="max-height:none"><table><thead><tr><th>Distribuidor</th><th class="n">Sell in cerveza $</th><th class="n">Variable cerveza al 100%</th><th class="n">Sell in aguas $</th><th class="n">Variable aguas al 100%</th><th class="n">Total al 100%</th><th class="n">Puntaje</th><th class="n">A cobrar</th><th class="n">Queda en la mesa</th></tr></thead><tbody>'+
+    list.map(x=>'<tr><td><b>'+esc(short(x.emp))+'</b></td><td class="n">'+fm(x.v.cz)+'</td><td class="n">'+fm(x.cz)+'</td><td class="n">'+fm(x.v.ag)+'</td><td class="n">'+fm(x.ag)+'</td><td class="n">'+fm(x.has?x.al100:null)+'</td><td class="n">'+new Intl.NumberFormat('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(x.sc)+'</td><td class="n"><b class="up">'+fm(x.has?x.alc:null)+'</b></td><td class="n"><span class="dn">'+fm(x.has?x.al100-x.alc:null)+'</span></td></tr>').join('')+
+    (list.length>1?'<tr style="font-weight:800"><td>Total</td><td class="n">'+fm(list.reduce((s,x)=>s+(x.v.cz||0),0))+'</td><td class="n">'+fm(list.reduce((s,x)=>s+(x.cz||0),0))+'</td><td class="n">'+fm(list.reduce((s,x)=>s+(x.v.ag||0),0))+'</td><td class="n">'+fm(list.reduce((s,x)=>s+(x.ag||0),0))+'</td><td class="n">'+fm(list.reduce((s,x)=>s+x.al100,0))+'</td><td></td><td class="n">'+fm(list.reduce((s,x)=>s+x.alc,0))+'</td><td class="n">'+fm(list.reduce((s,x)=>s+x.al100-x.alc,0))+'</td></tr>':'')+
+    '</tbody></table></div><div class="mut" style="font-size:12px;margin-top:6px">A cobrar = total al 100% x puntaje (sobre 1,00). Los indicadores manuales que no cargues cuentan como 0.</div></div>';
+}
+function kpiVarEditHTML(inp){
+  const cfg=kpiCfg();
+  return '<div class="card"><h3>Variable a cobrar <small>sell in con impuestos del mes, en pesos, por distribuidor</small></h3>'+
+    '<div class="filters" style="border:0;box-shadow:none;padding:0 0 10px"><label>Tasa cerveza %'+inp('data-kt="cz"',cfg.tasas.cz,null,80)+'</label><label>Tasa aguas %'+inp('data-kt="ag"',cfg.tasas.ag,null,80)+'</label></div>'+
+    '<div class="tw" style="max-height:none"><table><thead><tr><th>Distribuidor</th><th class="n">Sell in cerveza con impuestos $</th><th class="n">Sell in aguas con impuestos $</th></tr></thead><tbody>'+
+    S.so.emps.map(x=>{const v=cfg.var[x]||{};return '<tr><td><b>'+esc(short(x))+'</b></td><td class="n">'+inp('data-kv="'+esc(x)+'|cz"',v.cz,'',150)+'</td><td class="n">'+inp('data-kv="'+esc(x)+'|ag"',v.ag,'',150)+'</td></tr>';}).join('')+
+    '</tbody></table></div></div>';
 }
